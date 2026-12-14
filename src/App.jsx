@@ -65,9 +65,6 @@ function App() {
   const questions = useMemo(() => QUESTION_BANK[type], [type]);
   const currentQuestion = questions[questionIndex];
   const answeredCount = answers.filter((item) => item.answer.trim()).length;
-  const durationMinutes = sessionStartedAt
-    ? Math.max(1, Math.round((Date.now() - sessionStartedAt) / 60000))
-    : 0;
 
   useEffect(() => {
     if (transcript) setAnswerDraft(transcript);
