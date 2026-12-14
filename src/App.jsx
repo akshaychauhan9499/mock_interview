@@ -53,7 +53,6 @@ function App() {
   const [answerDraft, setAnswerDraft] = useState("");
   const [answers, setAnswers] = useState([]);
   const [voiceError, setVoiceError] = useState("");
-  const [sessionStartedAt, setSessionStartedAt] = useState(null);
 
   const {
     transcript,
@@ -82,7 +81,6 @@ function App() {
     setAnswerDraft("");
     setVoiceError("");
     resetTranscript();
-    setSessionStartedAt(Date.now());
     setPage("interview");
   };
 
