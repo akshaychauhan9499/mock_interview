@@ -1,7 +1,8 @@
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
-// https://vite.dev/config/
+// GitHub Pages serves this project from /mock_interview/.
 export default defineConfig({
+  base: '/mock_interview/',
   plugins: [react()],
 })
