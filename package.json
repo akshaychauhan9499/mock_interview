@@ -1,7 +1,7 @@
 {
   "name": "mock_interview",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -10,8 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "lucide-react": "^0.468.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-speech-recognition": "^4.0.1"
   },
   "devDependencies": {
     "@types/react": "^19.3.3",
