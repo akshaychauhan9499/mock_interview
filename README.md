@@ -1,16 +1,46 @@
-# React + Vite
+# MockMate — AI Mock Interview Practice
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A React + Vite mock-interview practice app with interview setup, role-specific sample questions, browser speech-to-text, answer review, and a session summary.
 
-Currently, two official plugins are available:
+## Run locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```bash
+npm install
+npm run dev
+```
 
-## React Compiler
+Open the local URL printed by Vite (usually http://localhost:5173).
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Production build
 
-## Expanding the Oxlint configuration
+```bash
+npm run build
+npm run preview
+```
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Current features
+
+- Responsive landing page and interview setup.
+- Frontend, React, MERN, full-stack, and software-engineering role presets.
+- Technical, HR, and behavioral interview modes.
+- Sample question sets with next/previous navigation.
+- Browser speech recognition with English (India), English (US), and Hindi options.
+- Editable transcript, manual typing fallback, and saved answers within the current session.
+- Session summary with answered-question count and transcript review.
+
+## Voice recognition notes
+
+Voice transcription uses the browser's Web Speech API through `react-speech-recognition`. Support varies by browser and device; use a supported browser, allow microphone access, and test with HTTPS or localhost. The app remains usable with typed answers if speech recognition is unavailable.
+
+## Important scope
+
+This repository currently provides a frontend interview-practice prototype. It does **not** yet connect to an AI model, generate questions dynamically, evaluate answer correctness, or produce AI-generated scores. Those features require a secure backend and an AI API integration. Never expose private API keys in the React client.
+
+## Tech stack
+
+- React
+- Vite
+- JavaScript
+- CSS
+- Lucide React
+- Web Speech API via react-speech-recognition
