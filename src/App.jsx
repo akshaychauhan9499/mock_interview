@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Brain, BriefcaseBusiness, Check, ChevronRight,
-  CircleStop, Clock3, Code2, FileText, Mic, MicOff, MessageCircle,
+  CircleStop, Clock3, Code2, FileText, Mic, MicOff,
   RotateCcw, Sparkles, Target, Volume2, WandSparkles,
 } from "lucide-react";
 import SpeechRecognition, { useSpeechRecognition } from "react-speech-recognition";
+import { scoreInterview } from "./scoring";
 import "./App.css";
 
 const QUESTION_BANK = {
@@ -53,6 +54,10 @@ function App() {
   const [answerDraft, setAnswerDraft] = useState("");
   const [answers, setAnswers] = useState([]);
   const [voiceError, setVoiceError] = useState("");
+  const [interviewerSpeaking, setInterviewerSpeaking] = useState(false);
+  const recordingStartedAt = useRef(null);
+  const recordingMilliseconds = useRef(0);
+  const recordedWords = useRef(0);
 
   const {
     transcript,
@@ -63,7 +68,7 @@ function App() {
 
   const questions = useMemo(() => QUESTION_BANK[type], [type]);
   const currentQuestion = questions[questionIndex];
-  const answeredCount = answers.filter((item) => item.answer.trim()).length;
+  const feedback = useMemo(() => scoreInterview(answers, questions, type), [answers, questions, type]);
 
   useEffect(() => {
     if (transcript) setAnswerDraft(transcript);
@@ -72,20 +77,86 @@ function App() {
   useEffect(() => {
     return () => {
       SpeechRecognition.abortListening();
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
     };
   }, []);
+
+  useEffect(() => {
+    if (page !== "interview") return undefined;
+    setVoiceError("");
+    if (!window.speechSynthesis) {
+      setVoiceError("Spoken questions are not supported in this browser. You can still read each question.");
+      return undefined;
+    }
+
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(currentQuestion);
+    utterance.lang = language;
+    utterance.onstart = () => setInterviewerSpeaking(true);
+    utterance.onend = () => setInterviewerSpeaking(false);
+    utterance.onerror = (event) => {
+      setInterviewerSpeaking(false);
+      if (event.error !== "canceled" && event.error !== "interrupted") {
+        setVoiceError("The interviewer voice could not play. You can still read the question.");
+      }
+    };
+    window.speechSynthesis.speak(utterance);
+    return () => window.speechSynthesis.cancel();
+  }, [currentQuestion, language, page]);
+
+  useEffect(() => {
+    if (listening && recordingStartedAt.current === null) {
+      recordingStartedAt.current = Date.now();
+    } else if (!listening && recordingStartedAt.current !== null) {
+      recordingMilliseconds.current += Date.now() - recordingStartedAt.current;
+      recordingStartedAt.current = null;
+    }
+  }, [listening]);
 
   const beginInterview = () => {
     setQuestionIndex(0);
     setAnswers([]);
     setAnswerDraft("");
     setVoiceError("");
+    recordingStartedAt.current = null;
+    recordingMilliseconds.current = 0;
+    recordedWords.current = 0;
     resetTranscript();
     setPage("interview");
   };
 
+  const finishRecordingClock = () => {
+    if (recordingStartedAt.current !== null) {
+      recordingMilliseconds.current += Date.now() - recordingStartedAt.current;
+      recordingStartedAt.current = null;
+    }
+  };
+
+  const speakCurrentQuestion = () => {
+    setVoiceError("");
+    if (!window.speechSynthesis) {
+      setVoiceError("Spoken questions are not supported in this browser. You can still read each question.");
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(currentQuestion);
+    utterance.lang = language;
+    utterance.onstart = () => setInterviewerSpeaking(true);
+    utterance.onend = () => setInterviewerSpeaking(false);
+    utterance.onerror = (event) => {
+      setInterviewerSpeaking(false);
+      if (event.error !== "canceled" && event.error !== "interrupted") {
+        setVoiceError("The interviewer voice could not play. You can still read the question.");
+      }
+    };
+    window.speechSynthesis.speak(utterance);
+  };
+
   const stopVoice = () => {
     SpeechRecognition.stopListening();
+    finishRecordingClock();
     setVoiceError("");
   };
 
@@ -108,11 +179,19 @@ function App() {
     }
   };
 
+  const getRecordedWordCount = () => {
+    const transcriptWords = transcript.trim().split(/\s+/).filter(Boolean).length;
+    if (transcriptWords) recordedWords.current = transcriptWords;
+    return recordedWords.current;
+  };
+
   const saveCurrentAnswer = () => {
     const next = [...answers];
     next[questionIndex] = {
       question: currentQuestion,
       answer: answerDraft.trim(),
+      recordedSeconds: recordingMilliseconds.current / 1000,
+      recordedWords: getRecordedWordCount(),
     };
     setAnswers(next);
     return next;
@@ -125,12 +204,21 @@ function App() {
     if (nextIndex < 0 || nextIndex >= questions.length) return;
     setQuestionIndex(nextIndex);
     setAnswerDraft(updated[nextIndex]?.answer || "");
+    recordingMilliseconds.current = (updated[nextIndex]?.recordedSeconds || 0) * 1000;
+    recordedWords.current = updated[nextIndex]?.recordedWords || 0;
     resetTranscript();
   };
 
   const finishInterview = () => {
     stopVoice();
-    saveCurrentAnswer();
+    const updated = [...answers];
+    updated[questionIndex] = {
+      question: currentQuestion,
+      answer: answerDraft.trim(),
+      recordedSeconds: recordingMilliseconds.current / 1000,
+      recordedWords: getRecordedWordCount(),
+    };
+    setAnswers(updated);
     setPage("feedback");
   };
 
@@ -139,6 +227,9 @@ function App() {
     setAnswers([]);
     setAnswerDraft("");
     setQuestionIndex(0);
+    recordingStartedAt.current = null;
+    recordingMilliseconds.current = 0;
+    recordedWords.current = 0;
     resetTranscript();
   };
 
@@ -168,7 +259,7 @@ function App() {
             <div className="hero-content">
               <div className="announcement"><Sparkles size={15} /> YOUR PERSONAL INTERVIEW PRACTICE SPACE</div>
               <h1>Make your next interview your <span>best one.</span></h1>
-              <p>Practice answering real-world interview questions, speak your answers out loud, and review your responses in one focused workspace.</p>
+              <p>Practice a guided interview, speak or type your answers, and get a clear rubric-based score with specific areas to improve.</p>
               <div className="hero-actions">
                 <button className="primary-button" onClick={() => setPage("setup")}>Build my practice session <ArrowRight size={18} /></button>
                 <a href="#how-it-works" className="secondary-button">See how it works</a>
@@ -180,7 +271,7 @@ function App() {
               <div className="interview-card">
                 <div className="card-top"><span className="live-indicator" /> PRACTICE SESSION <span className="card-time">01 / 06</span></div>
                 <div className="ai-avatar"><Brain size={49} /><div className="sound-waves"><i /><i /><i /><i /><i /></div></div>
-                <h3>Your AI interview coach</h3>
+                <h3>Your interview practice coach</h3>
                 <p>“How do you approach performance optimization in a React application?”</p>
                 <div className="audio-bars">{Array.from({ length: 30 }, (_, i) => <span key={i} style={{ height: `${10 + ((i * 19) % 35)}px` }} />)}</div>
                 <div className="card-footer"><span><Mic size={14} /> Voice practice available</span><span className="active-tag">READY</span></div>
@@ -200,8 +291,8 @@ function App() {
             <div className="section-heading"><span>MADE FOR PRACTICE</span><h2>A better way to prepare.</h2><p>Simple tools to help you prepare with intention and build confidence.</p></div>
             <div className="feature-grid">
               <Feature icon={<Mic />} title="Speak naturally" desc="Use browser speech recognition to turn spoken answers into editable text. You can also type at any time." />
-              <Feature icon={<Brain />} title="Role-based questions" desc="Choose a job role, experience level, and interview type to get a focused set of practice questions." />
-              <Feature icon={<MessageCircle />} title="Review your responses" desc="See the questions you answered and revisit your written or transcribed responses after the session." />
+              <Feature icon={<Brain />} title="Spoken interviewer" desc="The browser's interviewer voice reads each role-focused question aloud and can repeat it on demand." />
+              <Feature icon={<Target />} title="Get a useful score" desc="Review practice estimates for technical understanding, speaking pace, leadership evidence, communication, and more." />
             </div>
           </section>
 
@@ -242,7 +333,7 @@ function App() {
               </select>
               <div className="interview-summary"><Clock3 size={17} /><span>{questions.length} practice questions · About 15–20 minutes</span></div>
               <button className="primary-button full-button" onClick={beginInterview}>Start mock interview <ArrowRight size={18} /></button>
-              <p className="setup-note">You can use your microphone or type your answers. Microphone access is requested only when you start voice input.</p>
+              <p className="setup-note">Questions are spoken using your browser's built-in voice. You can use your microphone or type answers; microphone access is requested only when you start voice input.</p>
             </div>
           </div>
         </main>
@@ -257,10 +348,12 @@ function App() {
           <div className="progress-track"><span style={{ width: `${((questionIndex + 1) / questions.length) * 100}%` }} /></div>
           <div className="interview-layout">
             <section className="question-panel">
-              <span className="question-label"><Sparkles size={15} /> YOUR QUESTION</span>
-              <div className="large-avatar"><Brain size={52} /></div>
+              <span className="question-label"><Sparkles size={15} /> MOCKMATE INTERVIEWER</span>
+              <div className={`large-avatar ${interviewerSpeaking ? "avatar-speaking" : ""}`}><Brain size={52} /><div className="sound-waves"><i /><i /><i /><i /><i /></div></div>
+              <span className={`interviewer-status ${interviewerSpeaking ? "is-speaking" : ""}`}><i />{interviewerSpeaking ? "Speaking question" : "Ready to interview"}</span>
               <span className="question-count">QUESTION {questionIndex + 1} OF {questions.length}</span>
               <h2>{currentQuestion}</h2>
+              <button className="speak-question-button" onClick={speakCurrentQuestion} disabled={listening}><Volume2 size={16} /> Hear question again</button>
               <p>Take a moment to structure your thoughts. Aim to give a clear answer with a specific example where possible.</p>
               <div className="question-tip"><WandSparkles size={17} /><span>Tip: Explain the context, your approach, and the outcome.</span></div>
             </section>
@@ -268,7 +361,7 @@ function App() {
               <div className="answer-heading"><div><h3>Your answer</h3><p>Speak or type your response below.</p></div><span className={`record-status ${listening ? "is-recording" : ""}`}><i />{listening ? "Listening" : "Ready"}</span></div>
               <textarea className="transcript-box" value={answerDraft} onChange={(event) => setAnswerDraft(event.target.value)} placeholder="Your answer will appear here when you speak. You can also type directly..." />
               <div className="voice-controls">
-                <button className={`mic-button ${listening ? "mic-active" : ""}`} onClick={toggleMicrophone} aria-label={listening ? "Stop microphone" : "Start microphone"}>{listening ? <MicOff size={23} /> : <Mic size={23} />}</button>
+                <button className={`mic-button ${listening ? "mic-active" : ""}`} onClick={toggleMicrophone} disabled={interviewerSpeaking && !listening} aria-label={listening ? "Stop microphone" : "Start microphone"}>{listening ? <MicOff size={23} /> : <Mic size={23} />}</button>
                 <div><strong>{listening ? "Listening to your answer" : "Voice input"}</strong><p>{listening ? "Select the microphone again when you are done." : "Allow microphone access when your browser asks."}</p></div>
                 {listening && <button className="stop-text-button" onClick={stopVoice}>Stop</button>}
               </div>
@@ -294,15 +387,32 @@ function App() {
             <div className="feedback-icon"><Check size={29} /></div>
             <span className="eyebrow">SESSION REVIEW</span>
             <h1>Practice session complete.</h1>
-            <p>Take a look at the answers you captured. This review summarizes your practice; it is not an AI-generated assessment.</p>
+            <p>Your practice score uses transparent transcript and microphone-timing signals. It is guidance—not a live AI hiring decision or a validated assessment. The interviewer uses a prepared question set and browser speech, not a connected AI model.</p>
+            <div className="overall-score">
+              <div className="score-ring" style={{ "--score": `${feedback.overall}%` }}>
+                <strong>{feedback.overall}</strong><span>/ 100</span>
+              </div>
+              <div><span className="eyebrow">PRACTICE SCORE</span><h2>Build on your strongest answers.</h2><p>Try adding relevant details, clear reasoning, and a specific result to each response.</p></div>
+            </div>
             <div className="feedback-stats">
-              <div><strong>{answeredCount}</strong><span>Answered</span></div>
-              <div><strong>{questions.length - answeredCount}</strong><span>Skipped</span></div>
+              <div><strong>{feedback.answered}</strong><span>Answered</span></div>
+              <div><strong>{feedback.skipped}</strong><span>Skipped</span></div>
               <div><strong>{questions.length}</strong><span>Total</span></div>
             </div>
+            <section className="score-breakdown" aria-label="Score breakdown">
+              <div className="score-section-heading"><h2>Skill breakdown</h2><p>Your lowest practice area: <strong>{feedback.nextStep}</strong></p></div>
+              {feedback.dimensions.map((dimension) => (
+                <article className="dimension-row" key={dimension.label}>
+                  <div className="dimension-heading"><strong>{dimension.label}</strong><span>{dimension.score === null ? "N/A" : <>{dimension.score}<small>/100</small></>}</span></div>
+                  <div className="dimension-track"><span style={{ width: `${dimension.score ?? 0}%` }} /></div>
+                  <p>{dimension.detail}</p>
+                </article>
+              ))}
+              <p className="assessment-caveat"><Brain size={16} /> Grammar, confidence, and leadership are rough text signals, not language-aware assessments or personality judgments. Speaking pace is estimated from transcript words and microphone recording time, including pauses. IQ is not measured; no score is a validated hiring assessment.</p>
+            </section>
             <div className="review-list">
-              {questions.map((question, index) => {
-                const saved = answers[index]?.answer || "";
+              {feedback.answers.map(({ question, answer }, index) => {
+                const saved = answer;
                 return <article className="review-item" key={question}><span>QUESTION {index + 1}</span><h3>{question}</h3><p>{saved || "No answer saved for this question."}</p></article>;
               })}
             </div>

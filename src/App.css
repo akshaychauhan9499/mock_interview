@@ -218,6 +218,26 @@ footer p, footer > span { color: var(--muted); font-size: 11px; }
 .review-item h3 { margin: 8px 0; font-size: 13px; line-height: 1.6; }
 .review-item p { color: var(--muted); font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
 .feedback-home { display: block; margin: 20px auto 0; }
+.overall-score { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 25px; padding: 22px; background: #f8f7ff; border: 1px solid #eeebff; border-radius: 14px; text-align: left; }
+.score-ring { --score: 0%; width: 126px; height: 126px; border-radius: 50%; display: flex; flex-direction: column; align-items: center; justify-content: center; background: radial-gradient(closest-side, #f8f7ff 82%, transparent 84%), conic-gradient(var(--primary) var(--score), #e6e3f5 0); }
+.score-ring strong { color: var(--dark); font-size: 35px; line-height: 1; }
+.score-ring span { color: var(--muted); font-size: 11px; margin-top: 5px; }
+.overall-score h2 { font: 700 17px Manrope, sans-serif; margin: 8px 0; }
+.overall-score p { color: var(--muted); font-size: 12px; line-height: 1.7; }
+.score-breakdown { margin: 28px 0; padding: 22px; border: 1px solid #eeeef5; border-radius: 12px; text-align: left; }
+.score-section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.score-section-heading h2 { font: 700 18px Manrope, sans-serif; }
+.score-section-heading p { color: var(--muted); font-size: 11px; }
+.score-section-heading strong { color: var(--primary); }
+.dimension-row + .dimension-row { margin-top: 19px; }
+.dimension-heading { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; }
+.dimension-heading > span { color: var(--primary); font-weight: 800; }
+.dimension-heading small { color: var(--muted); font-size: 9px; font-weight: 500; }
+.dimension-track { height: 7px; background: #efeff5; border-radius: 99px; overflow: hidden; margin: 9px 0 6px; }
+.dimension-track span { display: block; height: 100%; background: linear-gradient(90deg, #8276f2, var(--primary)); border-radius: inherit; }
+.dimension-row > p { color: var(--muted); font-size: 10px; line-height: 1.6; }
+.assessment-caveat { display: flex; gap: 9px; align-items: flex-start; margin-top: 22px; padding: 12px; background: #f8f8fc; border-radius: 8px; color: #677184; font-size: 10px; line-height: 1.7; }
+.assessment-caveat svg { color: var(--primary); flex: 0 0 auto; margin-top: 1px; }
 @media(max-width:560px) {
   .voice-controls { flex-wrap: wrap; }
   .voice-controls > div { flex: 1 1 calc(100% - 85px); }
@@ -225,4 +245,25 @@ footer p, footer > span { color: var(--muted); font-size: 11px; }
   .answer-actions > button { flex: 1; padding-inline: 10px; font-size: 11px; }
   .feedback-stats { gap: 7px; }
   .feedback-stats div { padding: 12px 5px; }
+  .overall-score { grid-template-columns: 1fr; justify-items: center; text-align: center; }
+  .score-section-heading { align-items: flex-start; flex-direction: column; }
+}
+.interviewer-status { display: flex; justify-content: center; align-items: center; gap: 7px; margin: -5px 0 17px; color: var(--muted); font-size: 10px; }
+.interviewer-status i { width: 7px; height: 7px; border-radius: 50%; background: #aab0bc; }
+.interviewer-status.is-speaking { color: #159d70; }
+.interviewer-status.is-speaking i { background: #22c58b; box-shadow: 0 0 0 4px #dff8ef; }
+.avatar-speaking { animation: interviewer-pulse 1.3s ease-in-out infinite alternate; }
+.avatar-speaking .sound-waves i { animation: interviewer-wave .65s ease-in-out infinite alternate; }
+.avatar-speaking .sound-waves i:nth-child(2) { animation-delay: .12s; }
+.avatar-speaking .sound-waves i:nth-child(3) { animation-delay: .24s; }
+.avatar-speaking .sound-waves i:nth-child(4) { animation-delay: .36s; }
+.avatar-speaking .sound-waves i:nth-child(5) { animation-delay: .48s; }
+.speak-question-button { display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0 auto 20px; padding: 9px 13px; border: 1px solid #e6e3ff; border-radius: 8px; background: #f8f7ff; color: var(--primary); font-size: 11px; font-weight: 700; }
+.speak-question-button:hover { background: #efedff; }
+.speak-question-button:disabled, .mic-button:disabled { opacity: .5; cursor: not-allowed; }
+.dimension-heading > span { min-width: 45px; text-align: right; }
+@keyframes interviewer-pulse { to { box-shadow: 0 0 0 10px #6558e81a; } }
+@keyframes interviewer-wave { to { height: 16px; } }
+@media(prefers-reduced-motion: reduce) {
+  .avatar-speaking, .avatar-speaking .sound-waves i { animation: none; }
 }
