@@ -2,10 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Brain, BriefcaseBusiness, Check, ChevronRight,
   CircleStop, Clock3, Code2, FileText, Mic, MicOff,
-  RotateCcw, Sparkles, Target, Volume2, WandSparkles,
+  RotateCcw, Sparkles, Target, Volume2, WandSparkles, UserRound,
 } from "lucide-react";
 import SpeechRecognition, { useSpeechRecognition } from "react-speech-recognition";
 import { scoreInterview } from "./scoring";
+import AuthPage from "./pages/AuthPage";
+import ProfilePage from "./pages/ProfilePage";
+import ResultsPage from "./pages/ResultsPage";
 import "./App.css";
 
 const QUESTION_BANK = {
@@ -44,6 +47,76 @@ const ROLE_OPTIONS = [
   "React Native Developer",
 ];
 
+const SESSION_STORAGE_KEY = "mockmate-sessions";
+const USERS_STORAGE_KEY = "mockmate-users";
+const PASSWORD_HASH_ITERATIONS = 120000;
+
+function readRegisteredUsers() {
+  try {
+    const users = JSON.parse(localStorage.getItem(USERS_STORAGE_KEY) || "[]");
+    return Array.isArray(users) ? users : [];
+  } catch {
+    return [];
+  }
+}
+
+function bytesToHex(bytes) {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function hexToBytes(hex) {
+  return new Uint8Array(hex.match(/.{2}/g).map((byte) => Number.parseInt(byte, 16)));
+}
+
+async function hashPassword(password, salt) {
+  if (!globalThis.crypto?.subtle) {
+    throw new Error("Secure password hashing is unavailable in this browser. Use HTTPS or localhost.");
+  }
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const hash = await crypto.subtle.deriveBits({
+    name: "PBKDF2",
+    salt,
+    iterations: PASSWORD_HASH_ITERATIONS,
+    hash: "SHA-256",
+  }, key, 256);
+  return new Uint8Array(hash);
+}
+
+function readSavedSessions() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY) || "[]");
+    if (!Array.isArray(saved)) return [];
+    const legacy = JSON.parse(localStorage.getItem("mockmate-candidate-profile") || "null");
+    if (!legacy?.email || !Array.isArray(legacy.answers)) return saved;
+
+    const interviewType = QUESTION_BANK[legacy.interviewType] ? legacy.interviewType : "Technical";
+    const questions = QUESTION_BANK[interviewType];
+    const answers = [];
+    legacy.answers.forEach((answer) => {
+      const index = questions.indexOf(answer.question);
+      if (index >= 0) answers[index] = answer;
+    });
+    const score = scoreInterview(answers, questions, interviewType);
+    if (Number.isFinite(legacy.practiceScore)) score.overall = legacy.practiceScore;
+    const id = `legacy-${legacy.savedAt || legacy.email}`;
+    if (saved.some((session) => session.id === id)) return saved;
+    return [...saved, {
+      id,
+      completedAt: legacy.savedAt || new Date().toISOString(),
+      userEmail: legacy.email.toLowerCase(),
+      candidateName: legacy.name || null,
+      consentToCompanySharing: Boolean(legacy.consentToCompanySharing),
+      role: legacy.role || "Practice session",
+      experience: legacy.experience || "Not specified",
+      interviewType,
+      questions,
+      score,
+    }];
+  } catch {
+    return [];
+  }
+}
+
 function App() {
   const [page, setPage] = useState("home");
   const [role, setRole] = useState("React.js Developer");
@@ -55,6 +128,24 @@ function App() {
   const [answers, setAnswers] = useState([]);
   const [voiceError, setVoiceError] = useState("");
   const [interviewerSpeaking, setInterviewerSpeaking] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [authMode, setAuthMode] = useState("login");
+  const [account, setAccount] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem("mockmate-account")) || null;
+    } catch {
+      return null;
+    }
+  });
+  const [loginName, setLoginName] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [candidateConsent, setCandidateConsent] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [savedSessions, setSavedSessions] = useState(readSavedSessions);
+  const [currentSessionId, setCurrentSessionId] = useState(null);
+  const [storageError, setStorageError] = useState("");
   const recordingStartedAt = useRef(null);
   const recordingMilliseconds = useRef(0);
   const recordedWords = useRef(0);
@@ -69,6 +160,23 @@ function App() {
   const questions = useMemo(() => QUESTION_BANK[type], [type]);
   const currentQuestion = questions[questionIndex];
   const feedback = useMemo(() => scoreInterview(answers, questions, type), [answers, questions, type]);
+  const profileSessions = account
+    ? savedSessions
+      .filter((session) => session.userEmail === account.email.toLowerCase())
+      .sort((left, right) => new Date(right.completedAt) - new Date(left.completedAt))
+    : [];
+  const profileAverage = profileSessions.length
+    ? Math.round(profileSessions.reduce((total, session) => total + session.score.overall, 0) / profileSessions.length)
+    : 0;
+  const profileDimensions = profileSessions[0]?.score.dimensions.map((dimension) => {
+    const scores = profileSessions
+      .map((session) => session.score.dimensions.find((item) => item.label === dimension.label)?.score)
+      .filter((score) => score !== null && score !== undefined);
+    return {
+      label: dimension.label,
+      score: scores.length ? Math.round(scores.reduce((total, score) => total + score, 0) / scores.length) : null,
+    };
+  }) || [];
 
   useEffect(() => {
     if (transcript) setAnswerDraft(transcript);
@@ -219,6 +327,7 @@ function App() {
       recordedWords: getRecordedWordCount(),
     };
     setAnswers(updated);
+    saveInterviewSession(updated);
     setPage("feedback");
   };
 
@@ -231,6 +340,141 @@ function App() {
     recordingMilliseconds.current = 0;
     recordedWords.current = 0;
     resetTranscript();
+  };
+
+  const saveInterviewSession = (finalAnswers) => {
+    const score = scoreInterview(finalAnswers, questions, type);
+    const completedAt = new Date().toISOString();
+    const session = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      completedAt,
+      userEmail: account?.email.toLowerCase() || null,
+      candidateName: account?.name || null,
+      consentToCompanySharing: Boolean(account?.consentToCompanySharing),
+      role,
+      experience,
+      interviewType: type,
+      questions: [...questions],
+      score,
+    };
+    const nextSessions = [...readSavedSessions(), session];
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSessions));
+      setSavedSessions(nextSessions);
+      setCurrentSessionId(session.id);
+      setStorageError("");
+    } catch {
+      setCurrentSessionId(session.id);
+      setStorageError("This session is scored, but could not be saved in this browser. Check your browser storage settings and try again.");
+    }
+    return session;
+  };
+
+  const attachCurrentSessionToAccount = (nextAccount) => {
+    if (!currentSessionId) return;
+    const sessions = readSavedSessions();
+    const nextSessions = sessions.map((session) => session.id === currentSessionId
+      ? {
+        ...session,
+        userEmail: nextAccount.email.toLowerCase(),
+        candidateName: nextAccount.name,
+        consentToCompanySharing: Boolean(nextAccount.consentToCompanySharing),
+      }
+      : session);
+    try {
+      localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSessions));
+      setSavedSessions(nextSessions);
+      setStorageError("");
+    } catch {
+      setStorageError("Your profile was created, but this session could not be added to it. Check your browser storage settings.");
+    }
+  };
+
+  const openAuth = (mode) => {
+    setAuthMode(mode);
+    setLoginOpen(true);
+    setAuthError("");
+    setLoginName("");
+    setLoginEmail(account?.email || "");
+    setLoginPassword("");
+    setCandidateConsent(false);
+  };
+
+  const submitAuth = async (event) => {
+    event.preventDefault();
+    setAuthError("");
+    setAuthBusy(true);
+    try {
+      const email = loginEmail.trim().toLowerCase();
+      const users = readRegisteredUsers();
+      let nextAccount;
+
+      if (authMode === "register") {
+        const name = loginName.trim();
+        if (!name || loginPassword.length < 8) {
+          setAuthError("Enter your name and a password with at least 8 characters.");
+          return;
+        }
+        if (users.some((user) => user.email === email)) {
+          setAuthError("An account already exists for this email. Log in instead.");
+          return;
+        }
+        if (!globalThis.crypto?.getRandomValues) {
+          throw new Error("Secure password hashing is unavailable in this browser. Use HTTPS or localhost.");
+        }
+        const salt = crypto.getRandomValues(new Uint8Array(16));
+        const passwordHash = await hashPassword(loginPassword, salt);
+        const registeredUser = {
+          name,
+          email,
+          consentToCompanySharing: candidateConsent,
+          salt: bytesToHex(salt),
+          passwordHash: bytesToHex(passwordHash),
+        };
+        localStorage.setItem(USERS_STORAGE_KEY, JSON.stringify([...users, registeredUser]));
+        nextAccount = {
+          name,
+          email,
+          consentToCompanySharing: candidateConsent,
+        };
+      } else {
+        const user = users.find((item) => item.email === email);
+        if (!user || !loginPassword) {
+          setAuthError("Email or password is incorrect.");
+          return;
+        }
+        const passwordHash = await hashPassword(loginPassword, hexToBytes(user.salt));
+        if (bytesToHex(passwordHash) !== user.passwordHash) {
+          setAuthError("Email or password is incorrect.");
+          return;
+        }
+        nextAccount = {
+          name: user.name,
+          email: user.email,
+          consentToCompanySharing: Boolean(user.consentToCompanySharing),
+        };
+      }
+
+      localStorage.setItem("mockmate-account", JSON.stringify(nextAccount));
+      setAccount(nextAccount);
+      if (page === "feedback") attachCurrentSessionToAccount(nextAccount);
+      setLoginOpen(false);
+      setLoginPassword("");
+    } catch (error) {
+      setAuthError(error instanceof Error ? error.message : "Could not save your profile in this browser.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const logout = () => {
+    try {
+      localStorage.removeItem("mockmate-account");
+      setAccount(null);
+      if (page === "profile") setPage("home");
+    } catch {
+      setStorageError("Could not log out because browser storage is unavailable.");
+    }
   };
 
   return (
@@ -250,6 +494,13 @@ function App() {
           ) : (
             <button className="nav-button nav-button-light" onClick={() => setPage("home")}>Back to home</button>
           )}
+          {account ? (
+            <button className="account-button" onClick={() => setPage("profile")}>
+              <UserRound size={15} /> My profile
+            </button>
+          ) : (
+            <button className="login-button" onClick={() => openAuth("login")}>Log in</button>
+          )}
         </nav>
       </header>
 
@@ -264,7 +515,7 @@ function App() {
                 <button className="primary-button" onClick={() => setPage("setup")}>Build my practice session <ArrowRight size={18} /></button>
                 <a href="#how-it-works" className="secondary-button">See how it works</a>
               </div>
-              <div className="trust-info"><span className="trust-icon"><Check size={16} /></span><p>Self-paced practice · Voice or keyboard · No account required</p></div>
+              <div className="trust-info"><span className="trust-icon"><Check size={16} /></span><p>Self-paced practice · Voice or keyboard · Every session saved on this browser</p></div>
             </div>
             <div className="hero-visual">
               <div className="visual-glow" />
@@ -332,6 +583,10 @@ function App() {
                 <option value="hi-IN">Hindi</option>
               </select>
               <div className="interview-summary"><Clock3 size={17} /><span>{questions.length} practice questions · About 15–20 minutes</span></div>
+              <div className="candidate-login-callout">
+                <div><UserRound size={18} /><span><strong>{account ? `Saved as ${account.name}` : "Save your interview profile"}</strong><small>{account ? "Your practice score can be saved after the session." : "Register or log in to save your details and practice history."}</small></span></div>
+                {account ? <button type="button" onClick={logout}>Log out</button> : <button type="button" onClick={() => openAuth("login")}>Log in</button>}
+              </div>
               <button className="primary-button full-button" onClick={beginInterview}>Start mock interview <ArrowRight size={18} /></button>
               <p className="setup-note">Questions are spoken using your browser's built-in voice. You can use your microphone or type answers; microphone access is requested only when you start voice input.</p>
             </div>
@@ -416,11 +671,64 @@ function App() {
                 return <article className="review-item" key={question}><span>QUESTION {index + 1}</span><h3>{question}</h3><p>{saved || "No answer saved for this question."}</p></article>;
               })}
             </div>
+            <div className={`candidate-profile-status ${account ? "" : "candidate-profile-cta"}`}>
+              <Check size={18} />
+              <div>
+                <strong>{storageError ? "Session not saved" : account ? "Session saved to your profile" : "Session saved in this browser"}</strong>
+                <p>{storageError || (account
+                  ? account.consentToCompanySharing
+                    ? "This profile is saved locally. Company sharing is not active until a secure sharing service is connected."
+                    : "Your profile and results are saved locally. You have not opted in to company sharing."
+                  : "This result is saved locally. Register or log in to add it to your candidate profile and view your full performance history.")}</p>
+              </div>
+              {!account && <button type="button" onClick={() => openAuth("register")}>Create profile</button>}
+            </div>
+            {storageError && <p className="storage-error" role="alert">{storageError}</p>}
             <button className="primary-button full-button" onClick={restart}><RotateCcw size={17} /> Practice again</button>
             <button className="back-button feedback-home" onClick={() => setPage("home")}>Return to home</button>
           </div>
         </main>
       )}
+
+      {page === "profile" && account && (
+        <ProfilePage
+          account={account}
+          sessions={profileSessions}
+          average={profileAverage}
+          dimensions={profileDimensions}
+          onLogout={logout}
+          onNewSession={() => setPage("setup")}
+          onViewResults={() => setPage("results")}
+          storageError={storageError}
+        />
+      )}
+
+      {page === "results" && account && (
+        <ResultsPage
+          sessions={profileSessions}
+          average={profileAverage}
+          onBack={() => setPage("profile")}
+          onNewSession={() => setPage("setup")}
+        />
+      )}
+
+      <AuthPage
+        open={loginOpen}
+        mode={authMode}
+        onClose={() => setLoginOpen(false)}
+        onModeChange={(mode) => { setAuthMode(mode); setAuthError(""); }}
+        onSubmit={submitAuth}
+        name={loginName}
+        onNameChange={setLoginName}
+        email={loginEmail}
+        onEmailChange={setLoginEmail}
+        password={loginPassword}
+        onPasswordChange={setLoginPassword}
+        companyConsent={candidateConsent}
+        onCompanyConsentChange={setCandidateConsent}
+        error={authError}
+        busy={authBusy}
+      />
 
       <footer>
         <button className="brand brand-button" onClick={() => setPage("home")}><span className="brand-icon"><Brain size={19} /></span><span>Mock<span className="brand-highlight">Mate</span></span></button>
